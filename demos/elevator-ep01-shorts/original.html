@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>3D 쇼츠 EP01 - 엘리베이터 초고속 폐쇄 시스템</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    body {
+      background: #0f1117;
+      color: #fff;
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", Pretendard, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      overflow: hidden;
+    }
+    #shorts-container {
+      position: relative;
+      width: 100vw;
+      max-width: 400px;
+      height: calc(100vw * 16 / 9);
+      max-height: 711px;
+      background: #1a1d24;
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: 0 20px 40px rgba(0,0,0,0.6);
+    }
+    #canvas-container {
+      width: 100%;
+      height: 100%;
+    }
+    /* 상단 타이틀 배지 */
+    .header-badge {
+      position: absolute;
+      top: 16px;
+      left: 16px;
+      background: rgba(0, 0, 0, 0.65);
+      backdrop-filter: blur(8px);
+      padding: 6px 12px;
+      border-radius: 20px;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      font-size: 11px;
+      font-weight: 700;
+      color: #ff9f43;
+      letter-spacing: 0.5px;
+      z-index: 10;
+    }
+    /* 기술 분석 자막 (다큐식 오버스펙 나레이션) */
+    #subtitle-box {
+      position: absolute;
+      bottom: 80px;
+      left: 16px;
+      right: 16px;
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      backdrop-filter: blur(12px);
+      border-radius: 12px;
+      padding: 12px 14px;
+      z-index: 10;
+      transition: all 0.25s ease;
+    }
+    #sub-title {
+      font-size: 11px;
+      font-weight: 800;
+      color: #00d2d3;
+      text-transform: uppercase;
+      margin-bottom: 4px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    #sub-text {
+      font-size: 13.5px;
+      font-weight: 600;
+      line-height: 1.4;
+      color: #ffffff;
+      word-break: keep-all;
+    }
+    /* 하단 컨트롤러 */
+    .controls {
+      position: absolute;
+      bottom: 16px;
+      left: 16px;
+      right: 16px;
+      display: flex;
+      gap: 8px;
+      z-index: 10;
+    }
+    .btn {
+      flex: 1;
+      background: rgba(255, 255, 255, 0.15);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      color: #fff;
+      font-size: 13px;
+      font-weight: 700;
+      padding: 10px 0;
+      border-radius: 10px;
+      cursor: pointer;
+      backdrop-filter: blur(8px);
+      transition: background 0.2s;
+    }
+    .btn:active { background: rgba(255, 255, 255, 0.3); }
+    .btn-replay { background: #ff7675; border-color: #ff7675; }
+    /* 진행바 */
+    #progress-bar {
+      position: absolute;
+      top: 0;
+      left: 0;
+      height: 3px;
+      background: #ff9f43;
+      width: 0%;
+      z-index: 20;
+    }
+  </style>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+
+<div id="shorts-container">
+  <div id="progress-bar"></div>
+  <div class="header-badge">🔬 과몰입 공학 연구소 EP.01</div>
+  <div id="canvas-container"></div>
+  
+  <div id="subtitle-box">
+    <div id="sub-title">🔴 상황 감지</div>
+    <div id="sub-text">엘리베이터 탑승 직후, 저 멀리서 아는 사람이 뛰어오는 것을 포착.</div>
+  </div>
+
+  <div class="controls">
+    <button class="btn btn-replay" id="btn-restart">처음부터 재생 ↺</button>
+    <button class="btn" id="btn-pause">일시정지 ||</button>
+  </div>
+</div>
+
+<script>
+  // --- Three.js 씬 설정 ---
+  const container = document.getElementById('canvas-container');
+  const width = container.clientWidth;
+  const height = container.clientHeight;
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x181c24);
+
+  const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 100);
+  camera.position.set(0, 1.8, 5.2);
+
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setSize(width, height);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  container.appendChild(renderer.domElement);
+
+  // --- 조명 ---
+  const ambientLight = new THREE.AmbientLight(0xffffff, 0.7);
+  scene.add(ambientLight);
+
+  const dirLight = new THREE.DirectionalLight(0xfff3e0, 0.9);
+  dirLight.position.set(3, 6, 4);
+  dirLight.castShadow = true;
+  scene.add(dirLight);
+
+  const pointLight = new THREE.PointLight(0x00d2d3, 1.2, 8);
+  pointLight.position.set(-1.5, 2, 1);
+  scene.add(pointLight);
+
+  // --- 엘리베이터 방/환경 ---
+  const roomGroup = new THREE.Group();
+  
+  // 바닥
+  const floorGeo = new THREE.PlaneGeometry(6, 6);
+  const floorMat = new THREE.MeshStandardMaterial({ color: 0x2d3436, roughness: 0.4 });
+  const floor = new THREE.Mesh(floorGeo, floorMat);
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  roomGroup.add(floor);
+
+  // 뒷벽 (엘리베이터 메탈 벽)
+  const backWallGeo = new THREE.PlaneGeometry(6, 6);
+  const wallMat = new THREE.MeshStandardMaterial({ color: 0x3d4852, roughness: 0.3, metalness: 0.6 });
+  const backWall = new THREE.Mesh(backWallGeo, wallMat);
+  backWall.position.set(0, 3, -2);
+  roomGroup.add(backWall);
+
+  // 왼쪽 벽 (조작 버튼 패널)
+  const leftWallGeo = new THREE.PlaneGeometry(6, 6);
+  const leftWall = new THREE.Mesh(leftWallGeo, wallMat);
+  leftWall.position.set(-2, 3, 0);
+  leftWall.rotation.y = Math.PI / 2;
+  roomGroup.add(leftWall);
+
+  // 버튼 패널 플레이트
+  const panelGeo = new THREE.BoxGeometry(0.08, 1.6, 0.4);
+  const panelMat = new THREE.MeshStandardMaterial({ color: 0xdcdde1, metalness: 0.8, roughness: 0.2 });
+  const panel = new THREE.Mesh(panelGeo, panelMat);
+  panel.position.set(-1.95, 1.7, 0.5);
+  roomGroup.add(panel);
+
+  // 닫힘 버튼 (빨간 네온)
+  const btnGeo = new THREE.CylinderGeometry(0.06, 0.06, 0.05, 16);
+  const btnMat = new THREE.MeshStandardMaterial({ color: 0xff4757, emissive: 0xff4757, emissiveIntensity: 0.4 });
+  const closeBtn = new THREE.Mesh(btnGeo, btnMat);
+  closeBtn.rotation.z = Math.PI / 2;
+  closeBtn.position.set(-1.9, 1.6, 0.5);
+  roomGroup.add(closeBtn);
+
+  scene.add(roomGroup);
+
+  // --- 캐릭터 1: 오렌지 (안전모 실험체) ---
+  const orangeGroup = new THREE.Group();
+  orangeGroup.position.set(-0.6, 0, 0.8);
+  orangeGroup.rotation.y = -Math.PI / 5;
+
+  // 젤리 몸체 (캡슐/둥근 원기둥)
+  const bodyGeo = new THREE.CylinderGeometry(0.35, 0.35, 0.8, 24);
+  const orangeMat = new THREE.MeshStandardMaterial({
+    color: 0xff793f,
+    roughness: 0.3,
+    metalness: 0.1,
+    transparent: true,
+    opacity: 0.95
+  });
+  const body = new THREE.Mesh(bodyGeo, orangeMat);
+  body.position.y = 0.75;
+  body.castShadow = true;
+  orangeGroup.add(body);
+
+  // 머리 돔
+  const headGeo = new THREE.SphereGeometry(0.35, 24, 16);
+  const head = new THREE.Mesh(headGeo, orangeMat);
+  head.position.y = 1.15;
+  orangeGroup.add(head);
+
+  // 안전모 (노란색)
+  const helmetGeo = new THREE.SphereGeometry(0.38, 24, 16, 0, Math.PI * 2, 0, Math.PI / 2);
+  const helmetMat = new THREE.MeshStandardMaterial({ color: 0xffb142, roughness: 0.2, metalness: 0.2 });
+  const helmet = new THREE.Mesh(helmetGeo, helmetMat);
+  helmet.position.y = 1.25;
+  orangeGroup.add(helmet);
+
+  // 점눈 (2개)
+  const eyeGeo = new THREE.SphereGeometry(0.04, 12, 12);
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
+  const leftEye = new THREE.Mesh(eyeGeo, eyeMat);
+  leftEye.position.set(-0.12, 1.18, 0.33);
+  const rightEye = new THREE.Mesh(eyeGeo, eyeMat);
+  rightEye.position.set(0.12, 1.18, 0.33);
+  orangeGroup.add(leftEye);
+  orangeGroup.add(rightEye);
+
+  // 오른팔 + 거대 유압 피스톤 장치
+  const armGroup = new THREE.Group();
+  armGroup.position.set(-0.4, 0.95, 0.1);
+
+  // 유압 실린더 베이스
+  const pistonBaseGeo = new THREE.CylinderGeometry(0.14, 0.14, 0.5, 16);
+  const pistonMat = new THREE.MeshStandardMaterial({ color: 0x718093, metalness: 0.85, roughness: 0.2 });
+  const pistonBase = new THREE.Mesh(pistonBaseGeo, pistonMat);
+  pistonBase.rotation.z = Math.PI / 2;
+  pistonBase.rotation.y = -Math.PI / 4;
+  armGroup.add(pistonBase);
+
+  // 피스톤 로드 (돌출 펀치 봉)
+  const rodGeo = new THREE.CylinderGeometry(0.06, 0.06, 0.7, 16);
+  const rodMat = new THREE.MeshStandardMaterial({ color: 0xf5f6fa, metalness: 0.95, roughness: 0.1 });
+  const pistonRod = new THREE.Mesh(rodGeo, rodMat);
+  pistonRod.rotation.z = Math.PI / 2;
+  pistonRod.rotation.y = -Math.PI / 4;
+  pistonRod.position.set(-0.2, 0, 0.2);
+  armGroup.add(pistonRod);
+
+  // 경고등 (피스톤 위 레드 LED)
+  const ledGeo = new THREE.SphereGeometry(0.05, 12, 12);
+  const ledMat = new THREE.MeshStandardMaterial({ color: 0xff3838, emissive: 0xff3838, emissiveIntensity: 1 });
+  const warningLed = new THREE.Mesh(ledGeo, ledMat);
+  warningLed.position.set(0, 0.16, 0);
+  armGroup.add(warningLed);
+
+  orangeGroup.add(armGroup);
+  scene.add(orangeGroup);
+
+  // --- 캐릭터 2: 민트 (안경+아아 공대생 발명가) ---
+  const mintGroup = new THREE.Group();
+  mintGroup.position.set(0.8, 0, 0.4);
+  mintGroup.rotation.y = -Math.PI / 6;
+
+  const mintMat = new THREE.MeshStandardMaterial({ color: 0x00d2d3, roughness: 0.3, opacity: 0.95, transparent: true });
+  const mintBody = new THREE.Mesh(bodyGeo, mintMat);
+  mintBody.position.y = 0.75;
+  mintGroup.add(mintBody);
+
+  const mintHead = new THREE.Mesh(headGeo, mintMat);
+  mintHead.position.y = 1.15;
+  mintGroup.add(mintHead);
+
+  // 뿔테 안경
+  const glassesGeo = new THREE.TorusGeometry(0.1, 0.02, 8, 16);
+  const glassesMat = new THREE.MeshBasicMaterial({ color: 0x222222 });
+  const gLeft = new THREE.Mesh(glassesGeo, glassesMat);
+  gLeft.position.set(-0.13, 1.18, 0.34);
+  const gRight = new THREE.Mesh(glassesGeo, glassesMat);
+  gRight.position.set(0.13, 1.18, 0.34);
+  mintGroup.add(gLeft);
+  mintGroup.add(gRight);
+
+  // 아아 컵 (투명 테이크아웃)
+  const cupGeo = new THREE.CylinderGeometry(0.09, 0.07, 0.24, 16);
+  const cupMat = new THREE.MeshStandardMaterial({ color: 0x574b90, transparent: true, opacity: 0.8 });
+  const coffeeCup = new THREE.Mesh(cupGeo, cupMat);
+  coffeeCup.position.set(-0.35, 0.8, 0.3);
+  mintGroup.add(coffeeCup);
+
+  scene.add(mintGroup);
+
+  // --- 충격파/파편 파티클 그룹 ---
+  const particleGroup = new THREE.Group();
+  const particleCount = 25;
+  const particles = [];
+  const partGeo = new THREE.DodecahedronGeometry(0.04);
+  const partMat = new THREE.MeshBasicMaterial({ color: 0xffa801 });
+
+  for (let i = 0; i < particleCount; i++) {
+    const p = new THREE.Mesh(partGeo, partMat);
+    p.visible = false;
+    particleGroup.add(p);
+    particles.push({
+      mesh: p,
+      vx: (Math.random() - 0.2) * 0.15,
+      vy: (Math.random() + 0.5) * 0.12,
+      vz: (Math.random() - 0.5) * 0.15,
+      rotX: Math.random() * 0.2,
+      rotY: Math.random() * 0.2
+    });
+  }
+  scene.add(particleGroup);
+
+  // --- 시나리오 타임라인 & 자막 제어 ---
+  const scriptStages = [
+    {
+      time: 0,
+      title: "🔴 위기 감지",
+      text: "엘리베이터 탑승 성공. 그러나 복도 끝에서 직장 동료가 뛰어오는 것이 포착됨.",
+      action: (progress) => {
+        camera.position.set(0, 1.7, 4.8);
+        orangeGroup.position.set(-0.6, 0, 0.8);
+        orangeGroup.rotation.y = -Math.PI / 5;
+        pistonRod.position.set(-0.2, 0, 0.2);
+        armGroup.rotation.z = Math.sin(progress * 20) * 0.05;
+        warningLed.material.emissiveIntensity = 0.2;
+      }
+    },
+    {
+      time: 2.5,
+      title: "⚙️ 공학적 해결책 도입",
+      text: "인간의 동체시력 0.25초를 극복하기 위한 【초고압 듀얼 유압 닫힘 피스톤】 전개.",
+      action: (progress) => {
+        // 카메라가 피스톤으로 줌인
+        camera.position.set(-0.8, 1.5, 3.2);
+        camera.lookAt(-1.2, 1.5, 0.5);
+        // 피스톤 차징 애니메이션 (부들부들 떨림)
+        const shake = (Math.random() - 0.5) * 0.03;
+        armGroup.position.x = -0.4 + shake;
+        warningLed.material.emissiveIntensity = 2.0;
+        pointLight.intensity = 2.5;
+      }
+    },
+    {
+      time: 5.0,
+      title: "💥 0.001초 격발 (FIRE)",
+      text: "파워 제어 실패. 닫힘 버튼을 관통하며 반동으로 엘리베이터 조작 패널 통째로 박살.",
+      action: (progress) => {
+        // 피스톤 초고속 발사
+        pistonRod.position.set(-0.85, 0, 0.85);
+        // 오렌지 반동으로 날아감
+        orangeGroup.position.x = 0.3 + (progress * 0.8);
+        orangeGroup.position.y = Math.sin(progress * Math.PI) * 0.8;
+        orangeGroup.rotation.z = -progress * 1.5;
+        // 파티클 폭발
+        particleGroup.position.set(-1.8, 1.6, 0.5);
+        particles.forEach(p => {
+          p.mesh.visible = true;
+          p.mesh.position.x += p.vx;
+          p.mesh.position.y += p.vy;
+          p.mesh.position.z += p.vz;
+          p.mesh.rotation.x += p.rotX;
+        });
+        // 화면 진동
+        camera.position.y = 1.7 + (Math.random() - 0.5) * 0.08;
+      }
+    },
+    {
+      time: 7.5,
+      title: "📊 결과 보고 & 엔딩",
+      text: "결과: 엘리베이터 완전 멈춤. 갇힌 상태로 동료와 눈 마주침 성공 (문 안 닫힘).",
+      action: () => {
+        camera.position.set(0, 1.6, 4.2);
+        camera.lookAt(0, 1.2, 0);
+        mintGroup.rotation.y = -Math.PI / 4;
+        // 민트가 덤덤하게 커피 마시는 모션
+        mintGroup.position.y = Math.sin(Date.now() * 0.003) * 0.03;
+      }
+    }
+  ];
+
+  let currentTime = 0;
+  const totalDuration = 10.0;
+  let isPlaying = true;
+
+  function updateTimeline(dt) {
+    if (!isPlaying) return;
+    currentTime += dt;
+    if (currentTime > totalDuration) currentTime = 0; // 루프 재생
+
+    // 진행바
+    document.getElementById('progress-bar').style.width = (currentTime / totalDuration * 100) + '%';
+
+    // 현재 단계 자막 & 액션 찾기
+    let currentStage = scriptStages[0];
+    for (let i = scriptStages.length - 1; i >= 0; i--) {
+      if (currentTime >= scriptStages[i].time) {
+        currentStage = scriptStages[i];
+        break;
+      }
+    }
+
+    document.getElementById('sub-title').innerText = currentStage.title;
+    document.getElementById('sub-text').innerText = currentStage.text;
+
+    const stageProgress = Math.min((currentTime - currentStage.time) / 2.5, 1);
+    currentStage.action(stageProgress);
+  }
+
+  // --- 렌더 루프 ---
+  let lastTime = performance.now();
+  function animate() {
+    requestAnimationFrame(animate);
+    const now = performance.now();
+    const dt = (now - lastTime) / 1000;
+    lastTime = now;
+
+    updateTimeline(dt);
+    renderer.render(scene, camera);
+  }
+  animate();
+
+  // --- 컨트롤러 이벤트 ---
+  document.getElementById('btn-restart').addEventListener('click', () => {
+    currentTime = 0;
+    isPlaying = true;
+    document.getElementById('btn-pause').innerText = "일시정지 ||";
+    particles.forEach(p => {
+      p.mesh.visible = false;
+      p.mesh.position.set(0, 0, 0);
+    });
+  });
+
+  document.getElementById('btn-pause').addEventListener('click', () => {
+    isPlaying = !isPlaying;
+    document.getElementById('btn-pause').innerText = isPlaying ? "일시정지 ||" : "계속 재생 ▶";
+  });
+</script>
+
+</body>
+</html>
