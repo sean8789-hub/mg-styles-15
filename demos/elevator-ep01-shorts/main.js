@@ -148,12 +148,15 @@ const orange = makeJelly(0xff8a12, { att: 0.32 });
 const teal = makeJelly(0x2fd8c8, { att: 0.3 });
 {
   const g = new THREE.Group(); teal.head.add(g);
+  // lenses centred exactly on the eyes, each tilted to the head's surface normal there so the rims hug the face
   for (const s of [-1, 1]) {
-    const p = onHead(s * 0.075, 0.005, 0.03);
-    const ring = mesh(new THREE.TorusGeometry(0.06, 0.0095, 12, 40), black, g, p.x, p.y, p.z);
-    ring.rotation.y = s * 0.12;
+    const ex = s * 0.072, ey = 0.005;
+    const p = onHead(ex, ey, 0.014);
+    const ring = mesh(new THREE.TorusGeometry(0.05, 0.008, 12, 40), black, g, p.x, p.y, p.z);
+    ring.rotation.set(-Math.asin(ey / (HEAD_R * HEAD_S.y)), Math.asin(ex / (HEAD_R * HEAD_S.x)), 0, 'YXZ');
+    ring.castShadow = false;
   }
-  const br = onHead(0, 0.02, 0.035);
+  const br = onHead(0, 0.018, 0.02);
   const bridge = mesh(new THREE.TorusGeometry(0.022, 0.007, 8, 20, Math.PI), black, g, br.x, br.y, br.z);
   // cup in its right hand (−x)
   const hand = teal.arms.R.hand;
@@ -167,6 +170,7 @@ const teal = makeJelly(0x2fd8c8, { att: 0.3 });
   mesh(new THREE.CylinderGeometry(0.064, 0.064, 0.012, 36), clear, cup, 0, 0.148, 0).castShadow = false;
   const dome = mesh(new THREE.SphereGeometry(0.058, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2), clear, cup, 0, 0.152, 0); dome.scale.y = 0.35; dome.castShadow = false;
   const straw = mesh(new THREE.CylinderGeometry(0.0065, 0.0065, 0.24, 10), black, cup, 0.012, 0.19, 0); straw.rotation.z = -0.18;
+  teal.straw = straw; teal.strawLen = 0.24;
 }
 // purple — bunny ears + hoodie
 const purple = makeJelly(0xb57cff, { att: 0.26 });
@@ -392,7 +396,7 @@ const led = new THREE.Mesh(new THREE.SphereGeometry(0.018, 14, 10), RIGM.led); l
 const unitRod = (r, mat) => { const g = new THREE.CylinderGeometry(r, r, 1, 20); g.translate(0, 0.5, 0); g.rotateX(Math.PI / 2); const m = new THREE.Mesh(g, mat); m.castShadow = true; turret.add(m); return m; };
 const rod1 = unitRod(0.028, RIGM.rod), rod2 = unitRod(0.017, RIGM.rod);
 const ball = new THREE.Mesh(new THREE.SphereGeometry(BALL_R, 24, 16), RIGM.tip); ball.castShadow = true; turret.add(ball);
-const laser = (() => { const g = new THREE.CylinderGeometry(0.0018, 0.0018, 1, 6); g.translate(0, 0.5, 0); g.rotateX(Math.PI / 2); const m = new THREE.Mesh(g, RIGM.laser); turret.add(m); return m; })();
+const laser = (() => { const g = new THREE.CylinderGeometry(0.0018, 0.0018, 1, 6); g.translate(0, 0.5, 0); g.rotateX(Math.PI / 2); const m = new THREE.Mesh(g, RIGM.laser); scene.add(m); return m; })(); // world space: ball → button face centre
 function setExtension(e) {
   const len = Math.max(0.001, e);
   rod1.position.z = BARREL_FRONT - 0.02; rod1.scale.z = len * 0.55 + 0.02;
@@ -456,7 +460,7 @@ function mouthOpen(who, t) {
   for (const L of LINES) if (L.who === who) for (const [s, d] of L.syl) { const x = (t - s) / d; if (x > 0 && x < 1) m = Math.max(m, Math.sin(Math.PI * Math.pow(x, 0.7))); }
   return m;
 }
-const subEl = document.getElementById('sub'), iconEls = Object.fromEntries(['orange', 'teal', 'purple'].map((k) => [k, document.getElementById('ic-' + k)]));
+const iconEls = Object.fromEntries(['orange', 'teal', 'purple'].map((k) => [k, document.getElementById('ic-' + k)]));
 const speakerAt = (t) => { let cur = null; for (const L of LINES) if (t >= L.t0 && t < L.t1) cur = L; return cur; };
 
 // ---------- piston timing + contact ----------
@@ -477,6 +481,7 @@ const runZ = (t) => lerp(HOME.purple.z, DOOR_STOP_Z, easeInOutCubic(prog(t, 0.0,
 
 // ---------- animation ----------
 function animate(t) {
+  let tealSip = 0; // set inside the cast loop, solved after it
   const hitDt = t - T.hit;
   // Orange's recoil along the ram axis (rule 2), with a hop arc and a landing
   const rec = recoilAt(t);
@@ -552,7 +557,7 @@ function animate(t) {
       // calm sips (start, and the deadpan ending)
       for (const [s0, d] of [[0.4, 1.3], [T.sip, 1.4]]) {
         const sip = anticAt(t, s0, 0.45, 0.15, 0.3, 1.4) * (1 - easeInOutCubic(prog(t, s0 + d - 0.4, 0.4)));
-        A.R.x -= 1.95 * sip; A.R.z += 0.38 * sip; extraPitch += 0.08 * sip;
+        if (Math.abs(sip) > Math.abs(tealSip)) tealSip = sip; extraPitch += 0.08 * clamp(sip);
       }
       // turn toward the colleague: body follows the eyes (anticipation + overshoot)
       yaw = lerp(h.yaw, -1.0, anticAt(t, T.notice + 0.15, 0.8, 0.14, 0.3, 1.6) * (1 - anticAt(t, T.eye, 0.7, 0.1, 0.3, 1.4)));
@@ -600,7 +605,15 @@ function animate(t) {
     c.sweat.visible = sw > 0 && sw < 1;
     if (c.sweat.visible) { c.sweat.position.copy(c.sweat0).add(new THREE.Vector3(0, -0.07 * easeInCubic(sw), 0)); const s = easeOutBack(prog(sw, 0, 0.25)); c.sweat.scale.set(0.8 * s, 1.25 * s, 0.6 * s); }
   }
-  const p = teal.arms.R.pivot.rotation; teal.cup.rotation.set(-p.x, 0, -p.z);
+  // the sip: arm angles solved so the straw tip stops right at the mouth surface (never inside the head)
+  if (tealSip !== 0) {
+    const pr = teal.arms.R.pivot.rotation, rest = { x: pr.x, z: pr.z };
+    const sol = solveSip();
+    const w = Math.min(1, tealSip); // anticipation (<0) allowed, no overshoot into the face
+    pr.set(lerp(rest.x, sol.x, w), 0, lerp(rest.z, sol.z, w));
+    teal.cup.rotation.set(-pr.x + sol.c * clamp(w), 0, -pr.z);
+    if (w > 0.999) window.__sipErr = { err: sol.err, headR: sol.r };
+  } else { const p = teal.arms.R.pivot.rotation; teal.cup.rotation.set(-p.x, 0, -p.z); }
 
   // --- panel breaks loose after the hold: swings on its top screws (damped pendulum) ---
   const pd = t - T.collapse;
@@ -626,9 +639,18 @@ function animate(t) {
   const aimIn = anticAt(t, T.aim, 0.5, 0.18, 0.3, 1.6), aimOut = easeInOutCubic(prog(t, T.retract + 0.4, 0.6));
   turret.quaternion.copy(restQ).slerp(aimQ, aimIn * (1 - aimOut));
   turret.updateMatrixWorld(true);
+  // after contact the ram follows the button straight in along its normal (stays dead centre)
+  const pressK = t >= T.hit ? easeOutCubic(prog(t, T.hit, 0.045)) : 0;
+  if (pressK > 0 && t < T.kick) {
+    const pressed = tg.aim.clone().addScaledVector(tg.n, -MAX_DEPTH * pressK);
+    turret.lookAt(pressed); turret.updateMatrixWorld(true);
+  }
   const pivotW = turret.getWorldPosition(new THREE.Vector3());
-  const contactE = (HIT.ready && t >= T.hit ? HIT.dist : pivotW.distanceTo(tg.aim)) - BARREL_FRONT;
-  setExtension(extensionAt(t, contactE));
+  let ext;
+  if (t < T.hit) ext = extensionAt(t, pivotW.distanceTo(tg.aim) - BARREL_FRONT);
+  else if (t < T.kick) ext = pivotW.distanceTo(tg.aim.clone().addScaledVector(tg.n, -MAX_DEPTH * pressK)) - BARREL_FRONT;
+  else ext = lerp(HIT.distPressed - BARREL_FRONT, 0, easeInOutCubic(prog(t, T.retract, 0.6))); // ram locked as the kick throws Orange back
+  setExtension(ext);
   // button travel = real penetration of the ball along the button normal
   const ballW = ball.getWorldPosition(new THREE.Vector3());
   const pen = BALL_R - ballW.clone().sub(tg.face).dot(tg.n);
@@ -645,7 +667,8 @@ function animate(t) {
   cyan.intensity = 0.6 + 1.2 * charge; // original: accent light pumps up while charging
   const lz = smooth(prog(t, T.aim + 0.45, 0.2)) * (1 - smooth(prog(t, T.fire, 0.05)));
   RIGM.laser.opacity = 0.75 * lz * (0.8 + 0.2 * Math.sin(t * 40));
-  laser.position.z = ball.position.z; laser.scale.z = Math.max(0.001, ballW.distanceTo(tg.aim)); laser.visible = lz > 0.01;
+  laser.position.copy(ballW); laser.lookAt(tg.face); laser.scale.z = Math.max(0.001, ballW.distanceTo(tg.face)); laser.visible = lz > 0.01;
+  window.__aimCheck = { t, laserEndToCentre: laser.localToWorld(new THREE.Vector3(0, 0, 1)).distanceTo(tg.face), ballOffCentre: ballW.clone().sub(tg.face).projectOnPlane(tg.n).length(), ballGap: ballW.clone().sub(tg.face).dot(tg.n) - BALL_R };
   laserDot.material.opacity = lz;
   // close button: red neon → blown out
   const dead = smooth(prog(t, T.collapse, 0.3));
@@ -678,6 +701,29 @@ function animate(t) {
   for (const d of doors) { const s = d.userData.s; d.position.x = s * lerp(0.665, 0.215, 0.38 * dTry) + jam * s; }
 }
 const smoothstepT = (t, t0, d) => smooth(prog(t, t0, d));
+// gradient descent on Teal's right arm (x, z rotation) to put the straw tip 6 mm in front of the mouth
+const _tip = new THREE.Vector3();
+function strawTip(x, z, c = 0) {
+  teal.arms.R.pivot.rotation.set(x, 0, z); teal.cup.rotation.set(-x + c, 0, -z);
+  teal.arms.R.pivot.updateMatrixWorld(true);
+  return teal.straw.localToWorld(_tip.set(0, teal.strawLen / 2, 0));
+}
+function solveSip() {
+  teal.root.updateMatrixWorld(true);
+  const target = teal.head.localToWorld(onHead(0, -0.058, 0.006)); // mouth surface + 6 mm
+  const inv = new THREE.Matrix4().copy(teal.head.matrixWorld).invert(), hl = new THREE.Vector3();
+  const inside = (w) => { hl.copy(w).applyMatrix4(inv); hl.y -= HEAD_Y; return Math.hypot(hl.x / (HEAD_R * HEAD_S.x), hl.y / (HEAD_R * HEAD_S.y), hl.z / (HEAD_R * HEAD_S.z)); };
+  // 3 unknowns: arm pitch, arm roll, cup tilt toward the mouth (|tilt| ≤ 0.6); heavy penalty if the tip enters the head
+  const f = (q) => { const w = strawTip(q[0], q[1], clamp(q[2], -0.6, 0.6)); const r = inside(w); return w.distanceToSquared(target) + (r < 1.03 ? 4 * (1.03 - r) ** 2 : 0); };
+  let q = [-1.9, 0.1, 0], fq = f(q), step = 0.4;
+  for (let i = 0; i < 160 && step > 1e-5; i++) {
+    const h = 1e-4, g = q.map((_, j) => { const d = q.slice(); d[j] += h; return (f(d) - fq) / h; }), gn = Math.hypot(...g) || 1;
+    const n = q.map((v, j) => v - step * g[j] / gn), nf = f(n);
+    if (nf < fq) { q = n; fq = nf; step *= 1.2; } else step *= 0.5;
+  }
+  const tip = strawTip(q[0], q[1], clamp(q[2], -0.6, 0.6)).clone();
+  return { x: q[0], z: q[1], c: clamp(q[2], -0.6, 0.6), err: tip.distanceTo(target), r: inside(tip) };
+}
 
 // ---------- camera: hard cuts every 1.5–2.5 s, each with a small easeOutCubic push ----------
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -707,14 +753,8 @@ function shake(t) { // decaying micro-shake on the hit, a bigger one on the reco
 }
 
 // ---------- overlays: one-line subtitle + the talking character's icon bounces on each syllable ----------
-let subLast = '';
-function placeOverlays(t) {
+function placeOverlays(t) { // no subtitles: only the speaker's silhouette icon bounces on each syllable
   const L = speakerAt(t);
-  const txt = L ? L.text : '';
-  if (txt !== subLast) { subEl.textContent = txt; subLast = txt; }
-  const k = L ? (t - L.t0) / 0.25 : 0;
-  subEl.style.opacity = L ? clamp(k * 1.5) * clamp((L.t1 - t) / 0.12) : 0;
-  subEl.style.transform = `translateX(-50%) scale(${L ? 0.9 + 0.1 * easeOutBack(k) : 1})`;
   for (const [who, el] of Object.entries(iconEls)) {
     let hop = 0;
     for (const M of LINES) if (M.who === who) for (const [s0, d] of M.syl) { const x = (t - s0) / (d + 0.1); if (x > 0 && x < 1) hop = Math.max(hop, Math.sin(Math.PI * x)); }
@@ -736,6 +776,8 @@ function placeOverlays(t) {
   HIT.face = tg.face.clone(); HIT.n = tg.n.clone();
   HIT.recoilDir = pivotW.clone().sub(tg.aim).setY(0).normalize();
   HIT.ready = true;
+  animate(T.kick - 1e-4);
+  HIT.distPressed = ball.position.z; // ball centre distance from the pivot along the ram at the end of the press
   for (let tt = T.kick; tt < T.kick + 1.0; tt += 1 / 240) {
     const o = V(HOME.orange.x, 0, HOME.orange.z).addScaledVector(HIT.recoilDir, recoilAt(tt));
     if (o.distanceTo(V(HOME.teal.x, 0, HOME.teal.z)) < BODY_R * 2) { HIT.tealHit = tt; break; }
@@ -753,7 +795,6 @@ window.renderAt = async (t) => {
   scene.updateMatrixWorld(true);
   renderer.render(scene, camera);
   placeOverlays(t);
-  document.getElementById('fade').style.opacity = Math.max(1 - smooth(t / 0.3), smooth((t - (DUR - 0.45)) / 0.45));
 };
 
 await document.fonts.load('64px BHS');
